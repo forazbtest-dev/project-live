@@ -270,4 +270,6 @@ http.createServer(async (req, res) => {
     if (!res.headersSent) res.writeHead(code, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: code === 500 ? 'server_error' : e.message }));
   }
-}).listen(PORT, () => console.log(`Visit Sharm → http://localhost:${PORT}`));
+}).listen(PORT, '0.0.0.0', () => {
+    console.log(`Visit Sharm running on port ${PORT}`);
+});
