@@ -292,3 +292,5 @@ header,body.scrolled header,body:not([data-page=home]) header{background:none;ba
 }
 @media(prefers-reduced-motion:reduce){.ticker>div{animation:none}}
 .note{margin-top:24px;border:1px solid #d8b46e66;background:#d8b46e17;border-radius:16px;padding:10px 18px}
+/* الصور الحقيقية */
+.hero .bg,.slides div{background-position:center;background-size:cover}

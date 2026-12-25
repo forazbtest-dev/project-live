@@ -94,7 +94,8 @@ async function api(req, res, url) {
   const auth = () => must(user, 'login_required', 401);
   const admin = () => { auth(); must(user.role === 'admin', 'forbidden', 403); };
 
-  if (a === 'config' && m === 'GET') return { whatsapp: (process.env.WHATSAPP || '').replace(/\D/g, '') };
+  if (a === 'config' && m === 'GET') return { whatsapp: (process.env.WHATSAPP || '').replace(/\D/g, ''),
+    localPhotos: fs.readdirSync(path.join(PUB, 'img')).filter(f => f.endsWith('.jpg')).map(f => f.slice(0, -4)) };
 
   if (a === 'items' && m === 'GET' && b) {
     const item = db.prepare('SELECT * FROM items WHERE id=? AND active=1').get(+b || 0);
@@ -269,6 +270,4 @@ http.createServer(async (req, res) => {
     if (!res.headersSent) res.writeHead(code, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: code === 500 ? 'server_error' : e.message }));
   }
-}).listen(PORT, '0.0.0.0', () => {
-    console.log(`Visit Sharm running on port ${PORT}`);
-});
+}).listen(PORT, () => console.log(`Visit Sharm → http://localhost:${PORT}`));

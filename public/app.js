@@ -23,7 +23,25 @@ const star = '<span class="gold" aria-hidden="true">★</span>';
 const t = (ar, en) => (lang === 'ar' ? ar : en);
 const name = i => esc(t(i.name_ar, i.name_en));
 const money = n => `${Number(n).toLocaleString('en')} ${t('ج.م', 'EGP')}`;
-const img = v => (v?.startsWith('https://') ? esc(v) : `/img/${esc(v || 'blue')}.svg`);
+// صور حقيقية من Wikimedia Commons (القائمة في photos.json). لو مفيش نت أو الصورة مش متاحة بترجع الرسمة
+let photos = {};
+async function loadPhotos(local = []) {
+  const wanted = Object.entries(await (await fetch('/photos.json')).json()).filter(([k]) => !local.includes(k));
+  if (!wanted.length) return;
+  const q = new URLSearchParams({ action: 'query', format: 'json', origin: '*', prop: 'imageinfo', iiprop: 'url|extmetadata', iiurlwidth: '1920',
+    titles: wanted.map(([, title]) => 'File:' + title).join('|') });
+  const j = await (await fetch('https://commons.wikimedia.org/w/api.php?' + q, { signal: AbortSignal.timeout(5000) })).json();
+  const renamed = Object.fromEntries((j.query.normalized || []).map(n => [n.from, n.to]));
+  const pages = Object.fromEntries(Object.values(j.query.pages).map(p => [p.title, p.imageinfo?.[0]]));
+  const clean = s => String(s || '').replace(/<[^>]*>/g, '').trim();
+  for (const [key, title] of wanted) {
+    const info = pages[renamed['File:' + title] || 'File:' + title], meta = info?.extmetadata, license = clean(meta?.LicenseShortName?.value);
+    if (!info?.thumburl?.startsWith('https://') || !/^(cc0|cc by|public domain|attribution)/i.test(license)) continue;
+    photos[key] = { url: info.thumburl, title, artist: clean(meta.Artist?.value), license, licenseUrl: meta.LicenseUrl?.value || '', source: info.descriptionurl };
+  }
+}
+const img = v => (v?.startsWith('https://') ? esc(v) : esc(photos[v]?.url || `/img/${v || 'blue'}.svg`));
+const bg = v => `background-image:url('${img(v)}'),url('/img/${esc(v)}.svg')`;
 
 const SECTIONS = {
   trips: { t: ['الرحلات السياحية', 'Tours'], s: ['اكتشف أجمل الرحلات في شرم الشيخ', 'The best trips in Sharm El Sheikh'], side: ['فئات الرحلات', 'Trip types'],
@@ -80,7 +98,7 @@ function chrome(page) {
 }
 
 const card = i => `<article class="card reveal">
-  <a class="shot" href="#/item/${i.id}"><img src="${img(i.image)}" alt="${name(i)}" loading="lazy" width="800" height="600">
+  <a class="shot" href="#/item/${i.id}"><img data-art="${esc(i.image)}" src="${img(i.image)}" alt="${name(i)}" loading="lazy" width="800" height="600">
     <span class="tag">${t(...(SECTIONS[i.section].cats[i.category] || SECTIONS[i.section].t))}</span></a>
   <button class="fav ${favs.has(i.id) ? 'on' : ''}" data-act="fav" data-id="${i.id}" aria-label="${t('المفضلة', 'Favorite')}" aria-pressed="${favs.has(i.id)}">${icon('heart')}</button>
   ${i.discount ? `<span class="off">−${i.discount}%</span>` : ''}
@@ -92,7 +110,7 @@ const card = i => `<article class="card reveal">
   </div></article>`;
 let shown = new Map();
 const cards = list => { list.forEach(i => shown.set(i.id, i)); return list.map(card).join('') || `<p class="empty">${t('مفيش نتائج', 'No results')}</p>`; };
-const hero = (pic, title, sub, extra = '', cls = '') => `<section class="hero ${cls}"><div class="bg" style="background-image:url(/img/${pic}.svg)"></div><div class="wrap"><p class="kicker">${t('شرم الشيخ · البحر الأحمر', 'Sharm El Sheikh · Red Sea')}</p><h1>${title}</h1><p class="sub">${sub}</p>${extra}</div></section>`;
+const hero = (pic, title, sub, extra = '', cls = '') => `<section class="hero ${cls}"><div class="bg" style="${bg(pic)}"></div><div class="wrap"><p class="kicker">${t('شرم الشيخ · البحر الأحمر', 'Sharm El Sheikh · Red Sea')}</p><h1>${title}</h1><p class="sub">${sub}</p>${extra}</div></section>`;
 const searchBar = (q = '') => `<form class="bar" data-form="search">${icon('search')}<input name="q" value="${esc(q)}" placeholder="${t('ابحث عن رحلة، فندق، مطعم…', 'Search trips, hotels, dining…')}" aria-label="${t('بحث', 'Search')}"><button class="btn">${t('بحث', 'Search')}</button></form>`;
 const heading = (kicker, title, href) => `<div class="title reveal"><div><p class="kicker">${kicker}</p><h2>${title}</h2></div>${href ? `<a href="${href}">${t('عرض الكل ←', 'View all →')}</a>` : ''}</div>`;
 
@@ -107,14 +125,14 @@ const pages = {
     const places = ['رأس محمد|Ras Mohammed', 'تيران|Tiran', 'خليج نعمة|Naama Bay', 'دهب|Dahab', 'سانت كاترين|Saint Catherine', 'سوهو سكوير|SOHO Square'].map(p => t(...p.split('|')));
     const strip = `<span>${places.join('<i>✦</i>')}<i>✦</i></span>`;
     return `<section class="stage">
-        <div class="slides">${['hero', 'tiran', 'safari'].map((p, n) => `<div style="background-image:url(/img/${p}.svg);animation-delay:${n * 7}s"></div>`).join('')}</div>
+        <div class="slides">${['hero', 'tiran', 'safari'].map((p, n) => `<div style="${bg(p)};animation-delay:${n * 7}s"></div>`).join('')}</div>
         <div class="wrap"><p class="kicker">${t('جنوب سيناء · البحر الأحمر', 'South Sinai · Red Sea')}</p>
           <h1>${t('شرم،<br><em>على مزاجك</em>', 'Sharm,<br><em>your way</em>')}</h1>
           <p class="sub">${t('قول لنا عندك كام يوم وبتحب إيه، ونركّبلك البرنامج بسعره.', 'Tell us your days and your taste. We build the itinerary and price it.')}</p>
           ${planForm(new URLSearchParams(), true)}</div></section>
       <div class="ticker" aria-hidden="true"><div>${strip}${strip}</div></div>
       <div class="wrap">${heading(t('اختار مزاجك', 'Pick a mood'), t('إنت جاي تعمل إيه؟', 'What brings you here?'))}
-        <div class="bento">${moods.map(([k, p, ar, en, dar, den]) => `<a class="reveal" href="#/plan?moods=${k}"><img src="/img/${p}.svg" alt="" loading="lazy"><span><b>${t(ar, en)}</b><small>${t(dar, den)}</small></span></a>`).join('')}</div>
+        <div class="bento">${moods.map(([k, p, ar, en, dar, den]) => `<a class="reveal" href="#/plan?moods=${k}"><img src="${img(p)}" data-art="${p}" alt="" loading="lazy"><span><b>${t(ar, en)}</b><small>${t(dar, den)}</small></span></a>`).join('')}</div>
         <div class="title reveal"><div><p class="kicker">${t('الأكثر طلباً', 'Signature')}</p><h2>${t('رحلات ما تتفوّتش', 'Unmissable trips')}</h2></div>
           <div class="arrows"><button class="round" data-act="rail" data-d="-1" aria-label="${t('السابق', 'Previous')}">${t('→', '←')}</button><button class="round" data-act="rail" data-d="1" aria-label="${t('التالي', 'Next')}">${t('←', '→')}</button></div></div>
         <div class="rail">${cards(top)}</div></div>
@@ -139,7 +157,7 @@ const pages = {
     const s = SECTIONS[i.section], dur = { half: ['نص يوم', 'Half day'], day: ['يوم كامل', 'Full day'], long: ['أكتر من يوم', 'Multi-day'] }[i.duration];
     const facts = [t(...(s.cats[i.category] || s.t)), dur && t(...dur), i.stars && `${i.stars} ${t('نجوم', 'stars')}`, i.rating && `★ ${i.rating}`].filter(Boolean);
     return `<div class="wrap detail"><nav class="crumbs"><a href="#/">${t('الرئيسية', 'Home')}</a> / <a href="#/${i.section}">${t(...s.t)}</a> / <span>${name(i)}</span></nav>
-      <img class="cover" src="${img(i.image)}" alt="${name(i)}" width="800" height="600">
+      <img class="cover" data-art="${esc(i.image)}" src="${img(i.image)}" alt="${name(i)}" width="800" height="600">
       <div class="cols2"><div><h1>${name(i)}</h1><ul class="facts">${facts.map(f => `<li>${f}</li>`).join('')}</ul>
         <p class="lead">${esc(t(i.desc_ar, i.desc_en)) || t('للتفاصيل ابعت طلب الحجز وهنتواصل معاك.', 'Send a booking request and we will share the details.')}</p></div>
         <aside class="buy">${i.discount ? `<span class="badge">−${i.discount}%</span>` : ''}<p>${t('يبدأ من', 'Starting from')}</p><b class="big">${money(i.final_price)}</b>${i.discount ? ` <s>${money(i.price)}</s>` : ''}
@@ -200,7 +218,7 @@ const pages = {
   },
 
   async credits() {
-    const list = Object.values(await fetch('/credits.json').then(r => r.json()).catch(() => ({})));
+    const list = [...Object.values(photos), ...Object.values(await fetch('/credits.json').then(r => r.json()).catch(() => ({})))];
     const link = u => (/^https:\/\//.test(u) ? esc(u) : '#');
     return `<div class="wrap account"><div class="title"><h2>${t('مصادر الصور', 'Photo credits')}</h2></div><div class="list">${list.filter(c => c.source).map(c => `<div class="book"><div class="grow"><a href="${link(c.source)}" target="_blank" rel="noopener"><b>${esc(c.title)}</b></a><div>${esc(c.artist)} · <a href="${link(c.licenseUrl)}" target="_blank" rel="noopener">${esc(c.license)}</a> · Wikimedia Commons (${t('تم تصغير الصورة وقصها للعرض', 'resized and cropped for display')})</div></div></div>`).join('') || `<p class="empty">${t('مفيش صور خارجية مضافة', 'No external photos added')}</p>`}</div></div>`;
   },
@@ -419,4 +437,8 @@ document.addEventListener('submit', async e => {
 document.documentElement.dataset.theme = store('theme') || 'dark';
 addEventListener('hashchange', render);
 addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 40), { passive: true });
-Promise.all([loadMe(), api('config').then(c => (config = c))]).catch(() => {}).finally(render);
+addEventListener('error', e => { // صورة خارجية فشلت: ارجع للرسمة
+  const el = e.target;
+  if (el.tagName === 'IMG' && el.dataset.art && !el.src.endsWith('.svg')) el.src = `/img/${el.dataset.art}.svg`;
+}, true);
+Promise.all([loadMe(), api('config').then(c => { config = c; return loadPhotos(c.localPhotos); })]).catch(() => {}).finally(render);
